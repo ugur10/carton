@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Carton — Packaging studio</title>
+    <meta
+      name="description"
+      content="Design a paper box in 3D, place artwork and print a true-size folding template. A local, offline packaging studio."
+    />
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="studio.css" />
+    <script defer src="model.js"></script>
+    <script defer src="art.js"></script>
+    <script defer src="output.js"></script>
+    <script defer src="studio.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1><img src="mark.svg" alt="" />Carton</h1>
+      <span class="subtitle">Packaging studio</span>
+      <button id="file">
+        File <svg viewBox="0 0 20 20"><path d="m5 8 5 5 5-5" /></svg>
+      </button>
+      <button id="undo" aria-label="Undo" title="Undo (⌘ / Ctrl Z)" disabled>
+        <svg viewBox="0 0 24 24">
+          <path d="M9 5 4 10l5 5M5 10h9a6 6 0 0 1 0 12" />
+        </svg>
+      </button>
+      <button id="help">
+        <svg viewBox="0 0 24 24">
+          <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14" /></svg
+        ><span>Folding guide</span>
+      </button>
+      <button id="export" class="dark">
+        Export
+        <svg viewBox="0 0 24 24">
+          <path d="M12 2v13m-5-5 5 5 5-5M4 15v5h16v-5" />
+        </svg>
+      </button>
+    </header>
+    <main>
+      <section id="stage" aria-label="Carton preview">
+        <div class="top">
+          <div class="switch">
+            <button id="box" aria-pressed="true">
+              <svg viewBox="0 0 24 24">
+                <path
+                  d="m12 2 10 5v10l-10 5-10-5V7zm0 20V12l10-5M2 7l10 5"
+                /></svg
+              >3D view
+            </button>
+            <button id="net">
+              <svg viewBox="0 0 24 24">
+                <path d="M2 7h20v10H2zm7 0V2h6v20H9z" /></svg
+              >Dieline
+            </button>
+          </div>
+          <div class="tools">
+            <button
+              id="measure"
+              title="Measurements"
+              aria-label="Measurements"
+              aria-pressed="true"
+            >
+              <svg viewBox="0 0 24 24">
+                <path d="M2 15 15 2l7 7-13 13zM6 11l3 3m0-6 2 2m1-5 3 3" />
+              </svg></button
+            ><button id="home" aria-label="Reset view" title="Reset view">
+              <svg viewBox="0 0 24 24">
+                <path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <canvas
+          id="view"
+          width="960"
+          height="660"
+          tabindex="0"
+          aria-label="Box preview. Drag or use arrow keys to rotate. Press space to fold."
+        ></canvas>
+        <div class="control" id="scrub">
+          <button id="play" aria-label="Unfold">
+            <svg viewBox="0 0 24 24">
+              <path d="M6 4v16l14-8z" fill="currentColor" />
+            </svg></button
+          ><label for="fold">Fold</label
+          ><input
+            id="fold"
+            type="range"
+            min="0"
+            max="100"
+            step="0.1"
+            value="100"
+          /><output for="fold" id="progress">100%</output>
+        </div>
+        <div class="control" id="key" hidden>
+          <span>Cut</span><span>Score</span><strong id="sheet"></strong>
+        </div>
+        <div class="foot">
+          <span id="hint">Drag to rotate</span><span id="stockLabel"></span>
+        </div>
+      </section>
+      <aside>
+        <div class="line">
+          <h2>Reverse tuck</h2>
+          <span id="fit"></span>
+        </div>
+        <div class="tabs">
+          <button aria-pressed="true">Design</button><button>Artwork</button
+          ><button>Studio</button>
+        </div>
+        <div class="panel">
+          <div class="line">
+            <h3>Dimensions</h3>
+            <small>mm</small>
+          </div>
+          <div id="sizes"></div>
+          <div class="line">
+            <h3>Label</h3>
+            <button id="clear" class="link">Blank box</button>
+          </div>
+          <div id="styles"></div>
+          <div id="copy"></div>
+          <h3>Paper</h3>
+          <div id="stocks" class="switch"></div>
+        </div>
+        <div class="panel" hidden>
+          <h3>Place artwork</h3>
+          <label>Face<select id="face"></select></label>
+          <label class="upload" id="drop"
+            ><strong>Choose or drop an image</strong
+            ><small>PNG, JPEG or WebP · up to 12 MB</small
+            ><input
+              type="file"
+              id="image"
+              accept="image/jpeg,image/png,image/webp"
+          /></label>
+          <div id="placement" hidden>
+            <div id="adjust"></div>
+            <label class="check"
+              ><input id="cover" type="checkbox" />Hide printed design on this
+              face</label
+            >
+            <div class="line">
+              <button class="plain" id="center">Center</button
+              ><button class="plain" id="remove">Remove image</button>
+            </div>
+          </div>
+          <p>
+            Select a face, then drag its image to position it. Anything outside
+            the panel is cropped. Switch to Design to rotate freely.
+          </p>
+        </div>
+        <div class="panel" hidden>
+          <h3>Lighting</h3>
+          <div id="lamps" class="switch"></div>
+          <h3>Backdrop</h3>
+          <div id="grounds"></div>
+          <div id="camera"></div>
+          <p>
+            The PNG captures this angle, lighting and backdrop. Print files use
+            the original ink colors.
+          </p>
+        </div>
+        <div class="note"><span id="status" role="status"></span></div>
+      </aside>
+    </main>
+    <dialog id="files">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2>Project files</h2>
+      <p>
+        Save a copy with your images before closing the tab. All editing stays
+        on this device.
+      </p>
+      <button id="save" class="dark">Save project</button
+      ><button id="open" class="plain">Open project</button
+      ><input hidden type="file" accept=".json" id="json" />
+    </dialog>
+    <dialog id="guide">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2>From sheet to box</h2>
+      <ol>
+        <li>
+          Print the PDF at <b>100% / actual size</b> on thin card. Check the 20
+          mm scale mark with a ruler.
+        </li>
+        <li>
+          Cut the solid outline and the slits between flaps. Score the dashed
+          lines with a blunt edge. Keep the print on the outside.
+        </li>
+        <li>
+          Fold the four walls. Glue the narrow end tab inside the opposite side
+          and let it dry.
+        </li>
+        <li>
+          Fold the two small flaps inward at each end. Bend the tips of the
+          large flaps and tuck each tip inside the opposite wall.
+        </li>
+      </ol>
+      <p>
+        Dimensions run from crease to crease. This is a paper prototype without
+        bleed or board thickness allowances. Test a plain copy first.
+      </p>
+      <button class="dark" id="showNet">Inspect dieline</button>
+    </dialog>
+    <dialog id="downloads">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2>Export</h2>
+      <p id="summary"></p>
+      <label
+        >Sheet size<select id="paper">
+          <option value="a4">A4</option>
+          <option value="letter">US Letter</option>
+          <option value="a3">A3</option>
+          <option value="custom">Custom · exact fit</option>
+        </select></label
+      >
+      <label class="check"
+        ><input type="checkbox" checked id="ink" />Include artwork in print
+        files</label
+      >
+      <p id="warning" role="status"></p>
+      <button id="pdf" class="dark">Print PDF</button>
+      <button id="svg" class="plain">SVG dieline</button>
+      <button id="png" class="plain">PNG mockup · 2400 × 2000</button>
+      <small
+        >Print at actual size. SVG and PDF retain vector cut and score lines.
+        Artwork is rasterized.</small
+      >
+    </dialog>
+  </body>
+</html>
