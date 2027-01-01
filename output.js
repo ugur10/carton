@@ -13,7 +13,12 @@ function sheetFor(m, id) {
 function saveFile(data, suffix) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(data);
-  a.download = "carton-" + [state.w, state.d, state.h].join("x") + suffix;
+  a.download =
+    "carton-" +
+    state.structure +
+    "-" +
+    [state.w, state.d, state.h].join("x") +
+    suffix;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
@@ -34,18 +39,23 @@ function plan() {
       pieces.push({
         x,
         y,
-        w: f.width,
-        h: f.v[1] * f.height,
+        w: dec(f.width),
+        h: dec(f.v[1] * f.height),
         source: texture(f, 300 / 25.4),
       });
     }
+  const fills = $("#ink").checked
+    ? m.parts
+        .filter((f) => f.paper)
+        .map((f) => ({ color: facePaper(f.paper), points: f.points.map(xy) }))
+    : [];
   const paths = [m.cuts, m.scores].map((list) =>
-    list.map(([a, b]) => [xy(a), xy(b)]),
+    list.map((path) => path.map(xy)),
   );
-  return { w, h, paths, pieces };
+  return { w, h, paths, pieces, fills };
 }
 function downloadSVG() {
-  const { w, h, paths, pieces } = plan();
+  const { w, h, paths, pieces, fills } = plan();
   const images = pieces.map(
     (f) =>
       '<image width="' +
@@ -69,7 +79,7 @@ function downloadSVG() {
       '" fill="none" stroke-width="0.18" stroke="' +
       (i ? '#156394" stroke-dasharray="2 1' : "#af391e") +
       '" d="' +
-      list.map(([a, b]) => "M" + a + "L" + b).join(" ") +
+      list.map((path) => "M" + path.join("L")).join(" ") +
       '"/>',
   );
   const svg =
@@ -82,6 +92,12 @@ function downloadSVG() {
     " " +
     dec(h) +
     '"><g id="art">' +
+    fills
+      .map(
+        ({ color, points }) =>
+          '<polygon fill="' + color + '" points="' + points.join(" ") + '"/>',
+      )
+      .join("") +
     images.join("") +
     "</g>" +
     lines.join("") +
@@ -91,7 +107,7 @@ function downloadSVG() {
 // One page. Use a millimetre coordinate system for both raster panels and vector guides.
 // Binary JPEG streams are separate from ASCII PDF objects so offsets count bytes.
 function downloadPDF() {
-  const { w, h, paths, pieces } = plan(),
+  const { w, h, paths, pieces, fills } = plan(),
     pt = 72 / 25.4;
   const parts = [],
     offsets = [0];
@@ -127,6 +143,23 @@ function downloadPDF() {
       " >> >> /Contents 4 0 R",
   );
   let content = pt + " 0 0 -" + pt + " 0 " + dec(h * pt) + " cm\n";
+  for (const {
+    color,
+    points: [p, ...rest],
+  } of fills) {
+    const rgb = color
+      .slice(1)
+      .match(/../g)
+      .map((hex) => dec(parseInt(hex, 16) / 255));
+    content +=
+      "q " +
+      rgb.join(" ") +
+      " rg " +
+      p.join(" ") +
+      " m " +
+      rest.map((pt) => pt.join(" ") + " l").join(" ") +
+      " h f Q\n";
+  }
   pieces.forEach((f, i) => {
     content +=
       "q " +
@@ -144,8 +177,12 @@ function downloadPDF() {
   content += "0.18 w\n";
   paths.forEach((list, i) => {
     content += i ? "0.08 0.38 0.57 RG [2 1] 0 d\n" : "0.69 0.22 0.12 RG\n";
-    for (const [a, b] of list)
-      content += a.join(" ") + " m " + b.join(" ") + " l S\n";
+    for (const [a, ...rest] of list)
+      content +=
+        a.join(" ") +
+        " m " +
+        rest.map((p) => p.join(" ") + " l").join(" ") +
+        " S\n";
   });
   content +=
     "[] 0 d 0 G 7 5 m 27 5 l 7 4 m 7 6 l 27 4 m 27 6 l S\nBT /F 2.7 Tf 1 0 0 -1 29 6 Tm (20 mm    /    Print at 100%    /    Solid: cut    /    Dashed: score) Tj ET\n";

@@ -11,7 +11,10 @@
     <link rel="icon" href="mark.svg" />
     <link rel="stylesheet" href="studio.css" />
     <script defer src="model.js"></script>
+    <script defer src="structures.js"></script>
     <script defer src="art.js"></script>
+    <script defer src="lighting.js"></script>
+    <script defer src="editor.js"></script>
     <script defer src="output.js"></script>
     <script defer src="studio.js"></script>
   </head>
@@ -25,6 +28,16 @@
       <button id="undo" aria-label="Undo" title="Undo (⌘ / Ctrl Z)" disabled>
         <svg viewBox="0 0 24 24">
           <path d="M9 5 4 10l5 5M5 10h9a6 6 0 0 1 0 12" />
+        </svg>
+      </button>
+      <button
+        id="redo"
+        title="Redo (Ctrl / ⌘ Shift Z)"
+        aria-label="Redo"
+        disabled
+      >
+        <svg viewBox="0 0 24 24">
+          <path d="M15 5l5 5-5 5m5-5h-9a6 6 0 0 0 0 12" />
         </svg>
       </button>
       <button id="help">
@@ -54,6 +67,11 @@
               <svg viewBox="0 0 24 24">
                 <path d="M2 7h20v10H2zm7 0V2h6v20H9z" /></svg
               >Dieline
+            </button>
+            <button id="isolate" hidden>
+              <svg viewBox="0 0 24 24">
+                <path d="M4 4h16v16H4zM8 10V8h8v2m-4-2v8m-3 0h6" /></svg
+              >Face
             </button>
           </div>
           <div class="tools">
@@ -98,20 +116,30 @@
         <div class="control" id="key" hidden>
           <span>Cut</span><span>Score</span><strong id="sheet"></strong>
         </div>
+        <div class="control" id="faceBar" hidden>
+          <button id="prev" aria-label="Previous face">←</button><b></b
+          ><button id="next" aria-label="Next face">→</button>
+        </div>
         <div class="foot">
-          <span id="hint">Drag to rotate</span><span id="stockLabel"></span>
+          <span id="hint">Drag to rotate</span><button id="stockLabel"></button>
         </div>
       </section>
       <aside>
         <div class="line">
           <h2>Reverse tuck</h2>
-          <span id="fit"></span>
+          <button id="fit" title="Choose a print sheet"></button>
         </div>
         <div class="tabs">
           <button aria-pressed="true">Design</button><button>Artwork</button
           ><button>Studio</button>
         </div>
         <div class="panel">
+          <div
+            id="formats"
+            role="group"
+            aria-label="Packaging structures"
+          ></div>
+          <div id="openingRow" hidden></div>
           <div class="line">
             <h3>Dimensions</h3>
             <small>mm</small>
@@ -123,39 +151,86 @@
           </div>
           <div id="styles"></div>
           <div id="copy"></div>
-          <h3>Paper</h3>
-          <div id="stocks" class="switch"></div>
+          <button class="plain" id="editFace">Add artwork →</button>
         </div>
         <div class="panel" hidden>
-          <h3>Place artwork</h3>
-          <label>Face<select id="face"></select></label>
-          <label class="upload" id="drop"
-            ><strong>Choose or drop an image</strong
-            ><small>PNG, JPEG or WebP · up to 12 MB</small
-            ><input
-              type="file"
-              id="image"
-              accept="image/jpeg,image/png,image/webp"
-          /></label>
-          <div id="placement" hidden>
-            <div id="adjust"></div>
-            <label class="check"
-              ><input id="cover" type="checkbox" />Hide printed design on this
-              face</label
-            >
-            <div class="line">
-              <button class="plain" id="center">Center</button
-              ><button class="plain" id="remove">Remove image</button>
-            </div>
+          <div class="line">
+            <h3>Canvas</h3>
+            <select aria-label="Face" id="face"></select>
           </div>
-          <p>
-            Select a face, then drag its image to position it. Anything outside
-            the panel is cropped. Switch to Design to rotate freely.
+          <div id="insert">
+            <button data-add="text"><b>Aa</b>Text</button>
+            <button data-add="disc"><i></i>Circle</button>
+            <button data-add="bar"><i></i>Bar</button>
+            <button data-add="bloom">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M12 3v18M3 12h18M6 6l12 12M18 6 6 18"
+                  stroke-width="3.4"
+                /></svg
+              >Bloom
+            </button>
+            <label id="drop" class="upload"
+              ><b>↥</b>Image<input
+                aria-label="Choose or drop an image"
+                type="file"
+                id="image"
+                accept="image/jpeg,image/png,image/webp"
+            /></label>
+          </div>
+          <div class="line" id="base">
+            <label class="check"
+              ><input type="checkbox" id="cover" />Hide label</label
+            >
+            <label>Fill <input type="color" id="paperColor" /></label>
+            <button class="link" id="resetPaper">Reset</button>
+          </div>
+          <div class="line">
+            <h3>Layers</h3>
+            <button id="duplicate" class="link">Duplicate</button>
+          </div>
+          <div id="stack"></div>
+          <div id="placement" hidden>
+            <div id="words">
+              <input
+                type="text"
+                id="content"
+                aria-label="Text"
+                maxlength="100"
+              />
+              <div class="line">
+                <select aria-label="Font" id="font">
+                  <option value="Fraunces">Fraunces</option>
+                  <option value="Tight">Inter Tight</option>
+                  <option value="monospace">Mono</option>
+                </select>
+                <select aria-label="Weight" id="weightSelect">
+                  <option value="400">Book</option>
+                  <option value="600">Semibold</option>
+                  <option value="800">Bold</option>
+                </select>
+              </div>
+            </div>
+            <div class="line" id="commands">
+              <label>Ink <input type="color" id="color" /></label>
+              <button class="plain" id="center">Center</button
+              ><button class="plain" id="remove">Delete</button>
+            </div>
+            <div id="adjust"></div>
+          </div>
+          <p id="tips">
+            Drop a logo or add a layer. Drag to move, pull the corner to resize
+            and use the top handle to rotate. Arrow keys nudge.
           </p>
         </div>
         <div class="panel" hidden>
+          <h3>Paper</h3>
+          <div id="stocks" class="switch"></div>
+          <h3>Finish</h3>
+          <div id="finishes"></div>
           <h3>Lighting</h3>
           <div id="lamps" class="switch"></div>
+          <div id="lightPosition"></div>
           <h3>Backdrop</h3>
           <div id="grounds"></div>
           <div id="camera"></div>
@@ -190,14 +265,7 @@
           Cut the solid outline and the slits between flaps. Score the dashed
           lines with a blunt edge. Keep the print on the outside.
         </li>
-        <li>
-          Fold the four walls. Glue the narrow end tab inside the opposite side
-          and let it dry.
-        </li>
-        <li>
-          Fold the two small flaps inward at each end. Bend the tips of the
-          large flaps and tuck each tip inside the opposite wall.
-        </li>
+        <li id="instructions"></li>
       </ol>
       <p>
         Dimensions run from crease to crease. This is a paper prototype without

@@ -28,8 +28,12 @@ let state = {
   w: 56,
   d: 32,
   h: 98,
+  structure: "tuck",
+  finish: 0,
+  opening: 0,
   stock: 0,
   light: 0,
+  sweep: 0,
   ground: grounds[0],
   yaw: 32,
   pitch: 16,
@@ -43,13 +47,16 @@ let foldAmount = 1,
   ready = false,
   drag = null,
   dirty = false;
-const undo = [],
+const redo = [],
+  undo = [],
   view = $("#view"),
   tabs = [...document.querySelectorAll(".tabs button")];
 function status(msg = "") {
   $("#status").textContent = msg;
 }
 function remember() {
+  redo.length = 0;
+  $("#redo").disabled = true;
   undo.push(state);
   if (undo.length > 25) undo.shift();
   $("#undo").disabled = false;
@@ -62,15 +69,29 @@ function set(patch, redraw = false, record = true) {
   if (redraw) redrawArt();
   refresh();
 }
-function undoLast() {
-  if (!undo.length) return;
-  state = undo.pop();
+function undoLast(forward = false) {
+  const [source, dest] = forward ? [redo, undo] : [undo, redo];
+  if (!source.length) return;
+  dest.push(state);
+  state = source.pop();
   dirty = true;
   $("#undo").disabled = !undo.length;
+  $("#redo").disabled = !redo.length;
   redrawArt();
+  selected = items().length - 1;
   refresh();
 }
-$("#undo").onclick = undoLast;
+$("#undo").onclick = () => undoLast();
+$("#redo").onclick = () => undoLast(true);
+function home(structure) {
+  const [yaw, pitch] = {
+    mailer: [25, 49],
+    drawer: [-29, 29],
+    sleeve: [30, 30],
+    pillow: [22, 19],
+  }[structure] || [32, 16];
+  return { yaw, pitch, zoom: 100 };
+}
 function syncFold() {
   $("#progress").value = Math.round(100 * foldAmount) + "%";
   $("#play").ariaLabel = animation
@@ -89,7 +110,10 @@ function syncFold() {
 function paint() {
   if (!ready) return;
   const r = view.getBoundingClientRect(),
-    ratio = Math.min(devicePixelRatio * 1.3, 2.5);
+    ratio =
+      animation || (drag && !drag.layer)
+        ? Math.min(1, 850 / r.width)
+        : Math.min(devicePixelRatio * 1.3, 2.5);
   if (!r.width || !r.height) return;
   const w = Math.round(r.width * ratio),
     h = Math.round(r.height * ratio);
@@ -99,7 +123,9 @@ function paint() {
   }
   const g = view.getContext("2d");
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
-  renderScene(g, r.width, r.height);
+  if (isolated) renderFace(g, r.width, r.height);
+  else renderScene(g, r.width, r.height);
+  selection(g);
 }
 new ResizeObserver(paint).observe(view);
 function stop() {
@@ -110,6 +136,7 @@ function stop() {
 function play() {
   if (animation) {
     stop();
+    paint();
     return;
   }
   const from = foldAmount,
@@ -138,15 +165,8 @@ const pressed = (el, test) => el.setAttribute("aria-pressed", String(test));
 function toggleNet(flat) {
   stop();
   isNet = flat;
-  $("#scrub").hidden = flat;
-  $("#key").hidden = !flat;
-  pressed($("#box"), !flat);
-  pressed($("#net"), flat);
-  $("#hint").textContent = flat ? "Outside face up" : "Drag to rotate";
-  view.style.cursor = flat ? "default" : "grab";
-  view.ariaLabel = flat
-    ? "Flat template with cut and crease lines"
-    : "Box preview. Drag or use arrow keys to rotate. Press space to fold.";
+  isolated = false;
+  syncViews();
   paint();
 }
 $("#net").onclick = () => toggleNet(true);
@@ -162,7 +182,7 @@ $("#measure").onclick = (e) => {
 $("#home").onclick = () => {
   foldAmount = 1;
   toggleNet(false);
-  set({ yaw: 32, pitch: 16, zoom: 100 }, false, false);
+  set(home(state.structure), false, false);
 };
 const camera = [
   ["yaw", "Rotation", -180, 180, "°"],
@@ -179,18 +199,8 @@ function rotate(yaw, pitch) {
   paint();
 }
 view.onpointerdown = (e) => {
-  const hit = hitSurface(e.offsetX, e.offsetY);
-  if (hit && tabs[1].getAttribute("aria-pressed") === "true") {
-    $("#face").value = hit.name;
-    refresh();
-    const layer = state.layers[hit.name];
-    if (layer) {
-      const start = hit.inverse.transformPoint({ x: e.offsetX, y: e.offsetY });
-      view.setPointerCapture(e.pointerId);
-      drag = { layer, start, inverse: hit.inverse };
-      return;
-    }
-  }
+  if (artwork && startEdit(e)) return;
+  if (isolated) return;
   if (isNet || !foldAmount) return;
   stop();
   view.setPointerCapture(e.pointerId);
@@ -198,15 +208,7 @@ view.onpointerdown = (e) => {
 };
 view.onpointermove = (e) => {
   if (drag?.layer) {
-    const p = drag.inverse.transformPoint({ x: e.offsetX, y: e.offsetY });
-    if (!drag.recorded) {
-      remember();
-      drag.recorded = true;
-    }
-    layerChange({
-      x: clamp(Math.round(drag.layer.x + 100 * (p.x - drag.start.x)), 0, 100),
-      y: clamp(Math.round(drag.layer.y + 100 * (p.y - drag.start.y)), 0, 100),
-    });
+    moveLayer(e);
     return;
   }
   if (drag)
@@ -215,8 +217,38 @@ view.onpointermove = (e) => {
       drag.pitch + (e.clientY - drag.y) * 0.45,
     );
 };
-view.onlostpointercapture = () => (drag = null);
+view.onlostpointercapture = () => {
+  drag = null;
+  paint();
+};
 view.onkeydown = (e) => {
+  if (artwork && active()) {
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      $("#remove").click();
+      return;
+    }
+    if (e.key.startsWith("Arrow")) {
+      e.preventDefault();
+      const step = e.shiftKey ? 5 : 1,
+        item = active();
+      remember();
+      layerChange({
+        x: clamp(
+          item.x + step * ((e.key === "ArrowRight") - (e.key === "ArrowLeft")),
+          0,
+          100,
+        ),
+        y: clamp(
+          item.y + step * ((e.key === "ArrowDown") - (e.key === "ArrowUp")),
+          0,
+          100,
+        ),
+      });
+      return;
+    }
+  }
+  if (isolated) return;
   if (isNet) return;
   const key = e.key;
   if (key.startsWith("Arrow") || key === " ") e.preventDefault();
@@ -228,6 +260,12 @@ view.onkeydown = (e) => {
     );
 };
 function tab(n) {
+  artwork = n === 1;
+  if (artwork) focusFace();
+  else if (isolated || n === 2) toggleNet(false);
+  syncViews();
+  paint();
+  $("aside").scrollTop = 0;
   tabs.forEach((b, i) => pressed(b, i === n));
   document.querySelectorAll(".panel").forEach((el, i) => (el.hidden = i !== n));
 }
@@ -269,6 +307,41 @@ group(
     set(patch, true);
   },
 );
+for (const [id, [title, label, path]] of Object.entries(formats)) {
+  const b = document.createElement("button");
+  b.dataset.structure = id;
+  b.title = title;
+  b.innerHTML =
+    '<svg viewBox="0 0 32 32"><path d="' + path + '"/></svg>' + label;
+  b.onclick = () => {
+    if (state.structure === id) return;
+    stop();
+    foldAmount = 1;
+    syncFold();
+    const dimensions = {
+      mailer: [110, 72, 32],
+      drawer: [60, 28, 80],
+      sleeve: [78, 30, 76],
+      pillow: [86, 30, 104],
+      gable: [54, 40, 79],
+      tuck: [56, 32, 98],
+    }[id];
+    const [w, d, h] = dimensions;
+    set(
+      {
+        structure: id,
+        w,
+        d,
+        h,
+        ...home(id),
+        opening: id === "drawer" ? 36 : 0,
+      },
+      true,
+    );
+  };
+  $("#formats").append(b);
+}
+group("finishes", "finish", finishes, (finish) => set({ finish }, true));
 group("stocks", "stock", stocks, (stock) => set({ stock }, true));
 group("lamps", "light", ["Soft", "Contrast", "Rim"], (light) => set({ light }));
 group("grounds", "ground", grounds, (i) => set({ ground: grounds[i] }));
@@ -295,6 +368,15 @@ for (const [key, label, lo, hi] of dims) {
       status(label + " accepts " + lo + "–" + hi + " mm in 0.1 mm steps.");
       return;
     }
+    const next = { ...state, [key]: el.valueAsNumber };
+    if (
+      state.structure === "pillow" &&
+      pillowDepth(next.w, next.d, next.h) < next.d
+    ) {
+      el.value = state[key];
+      status("For a pillow, keep depth within 48% of width and 61% of height.");
+      return;
+    }
     set({ [key]: el.valueAsNumber }, true);
   };
   el.onkeydown = (e) => {
@@ -315,45 +397,34 @@ for (const [key, label, max] of fields) {
   el.onblur = () => (editing = null);
 }
 const placement = [
-  ["scale", "Image size", 5, 400, "%"],
+  ["tracking", "Tracking", -5, 30, ""],
+  ["scale", "Size", 5, 400, "%"],
   ["x", "Horizontal", 0, 100, "%"],
   ["y", "Vertical", 0, 100, "%"],
   ["rotation", "Angle", -180, 180, "°"],
 ];
 const face = () => $("#face").value;
-$("#face").replaceChildren(...names.map((name) => new Option(name, name)));
-$("#face").onchange = () => {
-  focusFace();
-  refresh();
-};
-function focusFace() {
-  const [yaw, pitch] = [
-    [0, 0],
-    [90, 0],
-    [180, 0],
-    [-90, 0],
-    [0, 75],
-    [0, -75],
-  ][names.indexOf(face())];
-  if (!isNet) {
-    stop();
-    foldAmount = 1;
-    syncFold();
-    rotate(yaw, pitch);
-  }
-}
-function layerChange(patch) {
-  const name = face(),
-    layers = { ...state.layers };
-  if (!patch) delete layers[name];
-  else layers[name] = { ...layers[name], ...patch };
-  state = { ...state, layers };
-  redrawArt(name);
-  refresh();
-}
-for (const [key, label, min, max] of [...camera, ...placement]) {
+const lightPosition = ["sweep", "Light angle", -90, 90, "°"];
+const opening = ["opening", "Open", 0, 90, "%"];
+for (const [key, label, min, max] of [
+  ...camera,
+  ...placement,
+  opening,
+  lightPosition,
+]) {
   const cam = camera.some((a) => a[0] === key);
-  const el = inputRow(cam ? "camera" : "adjust", key, label, "range");
+  const el = inputRow(
+    key === "sweep"
+      ? "lightPosition"
+      : key === "opening"
+        ? "openingRow"
+        : cam
+          ? "camera"
+          : "adjust",
+    key,
+    label,
+    "range",
+  );
   el.min = min;
   el.max = max;
   const value = document.createElement("output");
@@ -364,7 +435,11 @@ for (const [key, label, min, max] of [...camera, ...placement]) {
     if (editing !== el) remember();
     editing = el;
     const patch = { [key]: el.valueAsNumber };
-    if (cam) {
+    if (cam || key === "opening" || key === "sweep") {
+      if (key === "opening") {
+        foldAmount = 1;
+        stop();
+      }
       if (isNet) toggleNet(false);
       set(patch, false, false);
     } else layerChange(patch);
@@ -372,10 +447,13 @@ for (const [key, label, min, max] of [...camera, ...placement]) {
   el.onchange = () => (editing = null);
 }
 function updateSliders() {
-  const layer = state.layers[face()];
-  $("#placement").hidden = !layer;
-  $("#cover").checked = !!layer?.cover;
-  for (const [key, , min, max, unit] of [...camera, ...placement]) {
+  const layer = active();
+  for (const [key, , min, max, unit] of [
+    ...camera,
+    ...placement,
+    opening,
+    lightPosition,
+  ]) {
     const value = state[key] ?? layer?.[key];
     if (value === undefined) continue;
     const el = $("#" + key);
@@ -385,18 +463,8 @@ function updateSliders() {
   }
 }
 const centered = { scale: 100, x: 50, y: 50, rotation: 0 };
-$("#center").onclick = () => {
-  remember();
-  layerChange(centered);
-};
-$("#remove").onclick = () => {
-  remember();
-  layerChange(null);
-};
-$("#cover").onchange = (e) => {
-  remember();
-  layerChange({ cover: e.target.checked });
-};
+initEditor();
+$("#stockLabel").onclick = () => tab(2);
 function updateFit() {
   const m = model(state),
     id = $("#paper").value,
@@ -411,7 +479,9 @@ function updateFit() {
   $("#fit").style.color = fit ? "" : "#b53313";
   $("#warning").textContent = fit
     ? ""
-    : "This net needs more room. Choose a larger sheet or Custom for an exact fit.";
+    : sheetFor(m, "a3")
+      ? "Choose A3 or Custom to print this template at actual size."
+      : "Choose Custom to print this template at actual size.";
   $("#pdf").disabled = $("#svg").disabled = !fit;
 }
 $("#paper").onchange = updateFit;
@@ -423,7 +493,15 @@ function refresh() {
   }
   for (const [key] of [...dims, ...fields]) $("#" + key).value = state[key];
   $("#copy").hidden = $("#clear").hidden = state.style === -1;
-  $("#stockLabel").textContent = stocks[state.stock] + " stock";
+  const id = state.structure;
+  $("aside h2").textContent = formats[id][0];
+  $("#instructions").textContent = formats[id][3];
+  $("#openingRow").hidden = !["drawer", "mailer"].includes(id);
+  for (const b of $("#formats").children)
+    pressed(b, b.dataset.structure === id);
+  $("#stockLabel").textContent =
+    stocks[state.stock] + " paper  ·  " + finishes[state.finish];
+  syncEditor();
   document.documentElement.style.setProperty("--ground", state.ground);
   updateSliders();
   updateFit();
@@ -434,6 +512,10 @@ $("#help").onclick = () => $("#guide").showModal();
 $("#showNet").onclick = () => {
   $("#guide").close();
   toggleNet(true);
+};
+$("#fit").onclick = () => {
+  $("#export").click();
+  $("#paper").focus();
 };
 $("#export").onclick = () => {
   stop();
@@ -484,9 +566,7 @@ async function upload(file) {
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
       const src = c.toDataURL(),
         image = await loadImage(src);
-      remember();
-      layerChange({ ...centered, src, img: image, cover: true });
-      focusFace();
+      addLayer({ ...centered, kind: "image", src, img: image, hidden: false });
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -509,26 +589,29 @@ for (const zone of [$("#drop"), view]) {
   zone.ondrop = (e) => {
     e.preventDefault();
     zone.classList.remove("over");
-    tab(1);
     if (zone === view) {
       const hit = hitSurface(e.offsetX, e.offsetY);
       if (hit) $("#face").value = hit.name;
     }
+    tab(1);
     upload(e.dataTransfer.files[0]);
   };
 }
 function save() {
-  saveFile(
-    new Blob(
-      [
-        JSON.stringify({ version: 1, design: state }, (k, v) =>
-          k === "img" ? undefined : v,
-        ),
-      ],
-      { type: "application/json" },
-    ),
-    ".carton.json",
+  const blob = new Blob(
+    [
+      JSON.stringify({ version: 2, design: state }, (k, v) =>
+        k === "img" ? undefined : v,
+      ),
+    ],
+    { type: "application/json" },
   );
+  if (blob.size > 160 * 1024 * 1024) {
+    $("#files").close();
+    status("Project over 160 MB. Reduce image sizes before saving.");
+    return;
+  }
+  saveFile(blob, ".carton.json");
   dirty = false;
   $("#files").close();
 }
@@ -538,14 +621,38 @@ const between = (n, a, b) => Number.isFinite(n) && n >= a && n <= b;
 async function parseProject(data) {
   const { version, design: s } = JSON.parse(data);
   if (
-    version !== 1 ||
+    ![1, 2].includes(version) ||
     !grounds.includes(s.ground) ||
     !s.layers ||
     typeof s.layers !== "object" ||
     Array.isArray(s.layers)
   )
     throw Error();
-  const result = { ground: s.ground, layers: {} };
+  const result = {
+    sweep: 0,
+    ground: s.ground,
+    layers: {},
+    structure: "tuck",
+    finish: 0,
+    opening: 0,
+  };
+  if (version === 2) {
+    if (
+      !Object.hasOwn(formats, s.structure) ||
+      typeof s.structure !== "string" ||
+      !Number.isInteger(s.finish) ||
+      !between(s.finish, 0, 3) ||
+      !between(s.opening, 0, 90)
+    )
+      throw Error();
+    if (!between(s.sweep, -90, 90)) throw Error();
+    Object.assign(result, {
+      structure: s.structure,
+      finish: s.finish,
+      opening: s.opening,
+      sweep: s.sweep,
+    });
+  }
   for (const [k, , a, b] of [
     ...dims,
     ...camera,
@@ -564,21 +671,57 @@ async function parseProject(data) {
     if (typeof s[k] !== "string" || s[k].length > n) throw Error();
     result[k] = s[k];
   }
+  if (result.structure === "pillow" && pillowDepth(s.w, s.d, s.h) < s.d)
+    throw Error();
+  const color = (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+  const decoded = new Map();
   for (const [k, v] of Object.entries(s.layers)) {
+    if (!names.includes(k)) throw Error();
+    const list = version === 1 ? [{ ...v, kind: "image" }] : v.items;
     if (
-      !names.includes(k) ||
-      typeof v.cover !== "boolean" ||
-      typeof v.src !== "string" ||
-      !/^data:image\/png;base64,iVBORw0KGgo/.test(v.src)
+      !Array.isArray(list) ||
+      list.length > 30 ||
+      (v.paper != null && !color(v.paper))
     )
       throw Error();
-    const layer = { cover: v.cover, src: v.src };
-    for (const [name, , lo, hi] of placement) {
-      if (!between(v[name], lo, hi)) throw Error();
-      layer[name] = v[name];
+    const face = { cover: !!v.cover, paper: v.paper || null, items: [] };
+    for (const input of list) {
+      const item = { kind: input.kind, hidden: !!input.hidden };
+      if (!["text", "bar", "disc", "bloom", "image"].includes(item.kind))
+        throw Error();
+      for (const [name, , lo, hi] of placement) {
+        if (name === "tracking" && item.kind !== "text") continue;
+        if (!between(input[name], lo, hi)) throw Error();
+        item[name] = input[name];
+      }
+      if (item.kind === "image") {
+        if (
+          typeof input.src !== "string" ||
+          !/^data:image\/png;base64,iVBORw0KGgo/.test(input.src)
+        )
+          throw Error();
+        item.src = input.src;
+        if (!decoded.has(item.src))
+          decoded.set(item.src, await loadImage(item.src));
+        item.img = decoded.get(item.src);
+      } else {
+        if (!color(input.color)) throw Error();
+        item.color = input.color;
+        if (item.kind === "text") {
+          const { font, text, weight } = input;
+          if (
+            typeof text !== "string" ||
+            text.length > 100 ||
+            !["Fraunces", "Tight", "monospace"].includes(font) ||
+            ![400, 600, 800].includes(weight)
+          )
+            throw Error();
+          Object.assign(item, { font, text, weight });
+        }
+      }
+      face.items.push(item);
     }
-    layer.img = await loadImage(v.src);
-    result.layers[k] = layer;
+    result.layers[k] = face;
   }
   return result;
 }
@@ -595,8 +738,9 @@ $("#json").onchange = async (e) => {
     state = project;
     dirty = false;
     foldAmount = 1;
-    toggleNet(false);
     redrawArt();
+    selected = items().length - 1;
+    toggleNet(false);
     refresh();
   } catch {
     status("Could not open this Carton project. Your design is unchanged.");
@@ -612,13 +756,9 @@ addEventListener("keydown", (e) => {
       e.preventDefault();
       save();
     }
-    if (
-      e.key.toLowerCase() === "z" &&
-      !e.shiftKey &&
-      e.target.type !== "text"
-    ) {
+    if (e.key.toLowerCase() === "z" && e.target.type !== "text") {
       e.preventDefault();
-      undoLast();
+      undoLast(e.shiftKey);
     }
   }
 });

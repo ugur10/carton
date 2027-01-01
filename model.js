@@ -15,7 +15,8 @@ function ease(t, start = 0, end = 1) {
   const a = clamp((t - start) / (end - start), 0, 1);
   return a * a * (3 - 2 * a);
 }
-function model({ w, d, h }, t = 0) {
+function model(spec, t = 0) {
+  const { w, d, h, structure = "tuck", opening = 0 } = spec;
   const parts = [],
     cuts = [],
     scores = [];
@@ -56,7 +57,43 @@ function model({ w, d, h }, t = 0) {
       });
     return f;
   }
-  const front = panel("Front", [0, 0, 0], turn(0), Y, w, h, null, [0, 1, 3]);
+  function result() {
+    const pts = parts.flatMap((f) => f.points);
+    const xs = pts.map((p) => p[0]),
+      ys = pts.map((p) => p[1]);
+    const x = Math.min(...xs),
+      y = Math.min(...ys);
+    return {
+      parts,
+      cuts,
+      scores,
+      x,
+      y,
+      width: Math.max(...xs) - x,
+      height: Math.max(...ys) - y,
+    };
+  }
+  const kit = { w, d, h, opening, t, panel, turn, bend, rad, Y };
+  if (structure === "pillow") {
+    pillow(kit, cuts, scores);
+    return result();
+  }
+  if (structure === "mailer") {
+    mailer(kit);
+    return result();
+  }
+  const tube = structure === "sleeve" || structure === "drawer";
+  const roof = structure === "gable";
+  const front = panel(
+    "Front",
+    [0, 0, 0],
+    turn(0),
+    Y,
+    w,
+    h,
+    null,
+    tube ? [1, 3] : [0, 1, 3],
+  );
   const left = panel(
     "Left",
     mul(turn(-bend), -d),
@@ -65,7 +102,7 @@ function model({ w, d, h }, t = 0) {
     d,
     h,
     null,
-    [0, 2],
+    tube ? [] : [0, 2],
     1,
   );
   const right = panel(
@@ -76,7 +113,7 @@ function model({ w, d, h }, t = 0) {
     d,
     h,
     null,
-    [0, 2, 1],
+    tube ? [1] : [0, 2, 1],
     3,
   );
   const back = panel(
@@ -87,7 +124,7 @@ function model({ w, d, h }, t = 0) {
     w,
     h,
     null,
-    [1, 2],
+    tube ? [1] : roof ? [0, 1, 2] : [1, 2],
     3,
   );
   panel(
@@ -106,7 +143,12 @@ function model({ w, d, h }, t = 0) {
     [],
     3,
   );
-  for (const sign of [-1, 1]) {
+  if (tube) {
+    if (structure === "drawer") drawer(kit);
+    return result();
+  }
+  if (roof) gable(kit, [front, back], [left, right]);
+  for (const sign of roof ? [1] : [-1, 1]) {
     const base = sign === -1 ? front : back,
       y = sign === -1 ? 0 : h;
     const dir = (face, a) =>
@@ -145,6 +187,7 @@ function model({ w, d, h }, t = 0) {
       [2],
       0,
     );
+    cap.flip = sign < 0;
     const tip = Math.min(4, lip * 0.5);
     panel(
       "Tuck",
@@ -167,15 +210,7 @@ function model({ w, d, h }, t = 0) {
       0,
     );
   }
-  return {
-    parts,
-    cuts,
-    scores,
-    x: -d,
-    y: -d - lip,
-    width: 2 * (d + w) + glue,
-    height: h + 2 * (d + lip),
-  };
+  return result();
 }
 // Split intersecting projected panels by their 3D planes before painting far to near.
 function paintOrder(items, eye, paint) {
@@ -232,7 +267,8 @@ function segment(g, a, b) {
 const surfaces = [];
 function hitSurface(x, y) {
   for (let i = surfaces.length - 1; i >= 0; i--) {
-    const { name, inverse } = surfaces[i];
+    const { name, inverse, path } = surfaces[i];
+    if (path && !inside(path, x, y)) continue;
     const point = inverse.transformPoint({ x, y });
     if (point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1)
       return { name, inverse };
@@ -243,6 +279,12 @@ function renderScene(g, width, height, opts = {}) {
     flat = opts.net ?? isNet,
     t = flat ? 0 : foldAmount;
   const show = opts.labels ?? measures;
+  const fullHeight = height;
+  const offset = opts.photo ? 0 : width < 600 ? 54 : 74;
+  height -= offset * 2 + (opts.photo ? 0 : width < 600 ? 6 : 26);
+  g.save();
+  g.translate(0, offset);
+  if (opts.photo || (!drag && !animation)) g.imageSmoothingQuality = "high";
   const m = model(state, t),
     a = ((state.yaw * Math.PI) / 180) * ease(t, 0, 0.65),
     b = ((state.pitch * Math.PI) / 180) * ease(t, 0, 0.65);
@@ -271,138 +313,236 @@ function renderScene(g, width, height, opts = {}) {
       height / 2 + (y - (top + bottom) / 2) * zoom,
     ];
   };
-  g.clearRect(0, 0, width, height);
-  if (opts.photo) {
-    g.fillStyle = state.ground;
-    g.fillRect(0, 0, width, height);
-  }
-  if (!flat) {
-    const cx = width / 2,
-      cy = height / 2 + ((bottom - top) * zoom) / 2;
-    const s = zoom * (r - l);
-    for (const [dx, dy, rx, ry, opacity] of [
-      [0.19, -0.045, 0.83, 0.19, 0.16],
-      [0.08, -0.035, 0.59, 0.09, 0.24],
-      [0.03, -0.025, 0.38, 0.05, 0.28],
-    ]) {
-      g.save();
-      g.translate(cx + s * dx, cy + s * dy);
-      g.scale(rx * s, ry * s);
-      const shade = g.createRadialGradient(0, 0, 0, 0, 0, 1);
-      shade.addColorStop(
-        0,
-        "rgba(49,34,16," + opacity * ease(t, 0.25, 1) + ")",
-      );
-      shade.addColorStop(1, "rgba(49,34,16,0)");
-      g.fillStyle = shade;
-      g.fillRect(-1, -1, 2, 2);
-      g.restore();
-    }
-  }
+  g.clearRect(0, -offset, width, fullHeight);
+  if (!flat)
+    sweep(
+      g,
+      width,
+      fullHeight,
+      m,
+      (p) => {
+        const [x, y] = map(p);
+        return [x, y + offset];
+      },
+      zoom,
+      t,
+      b,
+      offset,
+    );
   if (!opts.photo) surfaces.length = 0;
-  if (t === 1 && b > 0) {
-    const foot = [
-      [0, h, 0],
-      [w, h, 0],
-      [w, h, -d],
-      [0, h, -d],
-    ].map(map);
-    g.save();
-    for (const [alpha, spread, offset] of [
-      [0.32, 0.017, 0.004],
-      [0.18, 0.05, 0.032],
-    ]) {
-      g.save();
-      g.translate(zoom * w * offset, zoom * w * offset * 0.3);
-      g.filter = "blur(" + Math.max(1, zoom * w * spread) + "px)";
-      trace(g, foot);
-      g.fillStyle = "rgba(44,31,15," + alpha + ")";
-      g.fill();
-      g.restore();
-    }
-    g.restore();
-  }
-  const lamp = [
-    [-0.48, -0.7, 0.48],
-    [-0.85, -0.55, 0.2],
-    [0.8, -0.5, 0.4],
-  ][state.light];
   const paint = ({ face: f, points }) => {
     const path = points.map(map),
       origin = map(f.o),
       u = proj(f.u),
       v = proj(f.v);
-    const normal = mul(
-      f.n,
-      ["Top"].includes(f.name) ||
-        (["Dust", "Tuck"].includes(f.name) && f.o[1] < h / 2)
-        ? -1
-        : 1,
-    );
-    const front = dot(normal, eye) >= 0;
+    const flip =
+      f.flip ?? (["Dust", "Tuck"].includes(f.name) && f.o[1] < h / 2);
+    const normal = mul(f.n, (flip ? -1 : 1) / Math.hypot(...f.n));
+    const cos = dot(normal, eye);
+    if (Math.abs(cos) < 0.00001) return;
+    const front = cos > 0;
+    const printed = front && art.has(f.name);
+    const matrix = new DOMMatrix([
+      u[0] * zoom * f.width,
+      u[1] * zoom * f.width,
+      v[0] * zoom * f.height,
+      v[1] * zoom * f.height,
+      ...origin,
+    ]);
+    if (f.span) matrix.scaleSelf(1 / f.span, 1).translateSelf(-f.slice, 0);
     g.save();
     trace(g, path);
-    g.fillStyle = stockColor();
-    g.strokeStyle = "#4e402e45";
-    g.lineWidth = 1;
-    g.stroke();
-    g.fill();
+    const strip = f.span || f.paper;
+    if (strip && t) {
+      // Extend the shared edges along the local tangent, never across a crease.
+      const a = sub(path[1], path[0]),
+        b = sub(path[2], path[3]);
+      const offset = (v) => mul(v, 1.32 / Math.max(0.5, Math.hypot(...v)));
+      trace(g, [
+        sub(path[0], offset(a)),
+        plus(path[1], offset(a)),
+        plus(path[2], offset(b)),
+        sub(path[3], offset(b)),
+      ]);
+    }
     g.clip();
-    if (front && art.has(f.name)) {
-      if (
-        !opts.photo &&
-        (flat || t === 0 || t === 1) &&
-        Math.abs(dot(normal, eye)) > 0.01
-      ) {
-        const m = new DOMMatrix([
-          u[0] * zoom * f.width,
-          u[1] * zoom * f.width,
-          v[0] * zoom * f.height,
-          v[1] * zoom * f.height,
-          ...origin,
-        ]);
-        if (f.name === "Top") m.translateSelf(0, 1).scaleSelf(1, -1);
-        surfaces.push({ name: f.name, inverse: m.inverse() });
-      }
-      g.transform(
-        u[0] * zoom,
-        u[1] * zoom,
-        v[0] * zoom,
-        v[1] * zoom,
-        ...origin,
-      );
-      g.drawImage(art.get(f.name), 0, 0, f.width, f.height);
-      if (!flat && t > 0) {
-        const light = g.createLinearGradient(0, 0, f.width, f.height);
-        light.addColorStop(0, "#ffffff15");
-        light.addColorStop(0.5, "#ffffff00");
-        light.addColorStop(1, "#30170612");
-        g.fillStyle = light;
-        g.fillRect(0, 0, f.width, f.height);
-        g.lineWidth = 0.27;
-        g.strokeStyle = "#ffffff4a";
-        g.strokeRect(0, 0, f.width, f.height);
+    g.fillStyle = f.paper && front ? facePaper(f.paper) : stockColor();
+    if (!printed) g.fillRect(0, 0, width, height);
+    if (printed) {
+      g.save();
+      g.transform(matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f);
+      g.drawImage(art.get(f.name), 0, 0, 1, 1);
+      g.restore();
+      if (!opts.photo && (flat || t === 0 || t === 1) && cos > 0.01) {
+        if (flip) matrix.translateSelf(0, 1).scaleSelf(1, -1);
+        matrix.f += offset;
+        surfaces.push({
+          name: f.name,
+          inverse: matrix.inverse(),
+          path: path.map(([x, y]) => [x, y + offset]),
+        });
       }
     }
-    if (!flat) {
-      const brightness = dot(
-        [dot(normal, ex), dot(normal, ey), dot(normal, eye)],
-        lamp,
+    if (!flat && t && !f.span) {
+      illuminate(
+        g,
+        f,
+        [dot(normal, ex), dot(normal, ey), cos],
+        front,
+        width,
+        height,
+        t,
       );
-      const shade =
-        clamp((front ? 0.24 : 0.34) - 0.31 * brightness, 0.01, 0.56) *
-        ease(t, 0, 0.45);
-      g.fillStyle = "rgba(34,25,14," + shade + ")";
-      if (front && art.has(f.name)) g.fillRect(0, 0, f.width, f.height);
-      else g.fillRect(0, 0, width, height);
+      if (!front && !strip) {
+        // Occlusion where the walls meet, with a softer falloff toward the opening.
+        g.save();
+        g.transform(matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f);
+        const depth =
+          state.structure === "drawer" && f.name === "Tray"
+            ? state.opening / 100
+            : 1;
+        const shade = g.createLinearGradient(0, 0, 0, Math.max(0.04, depth));
+        shade.addColorStop(0, "#2c1c1309");
+        shade.addColorStop(0.64, "#241b141d");
+        shade.addColorStop(1, "#20161687");
+        g.fillStyle = shade;
+        g.fillRect(0, 0, 1, 1);
+        const edge = g.createLinearGradient(0, 0, 1, 0);
+        edge.addColorStop(0, "#23191860");
+        edge.addColorStop(0.17, "#26181205");
+        edge.addColorStop(0.8, "#26181205");
+        edge.addColorStop(1, "#23191845");
+        g.fillStyle = edge;
+        g.fillRect(0, 0, 1, 1);
+        g.restore();
+      }
+      if (!strip) {
+        g.globalAlpha = ease(t, 0, 0.4);
+        trace(g, f.points.map(map));
+        g.strokeStyle = front ? "#301b1733" : "#2c140e68";
+        g.lineWidth = clamp(zoom * 0.72, 1.4, 7);
+        g.stroke();
+        g.strokeStyle = front ? "#fffbe484" : "#ffeedb99";
+        g.lineWidth = clamp(zoom * 0.32, 1, 4);
+        g.stroke();
+      }
     }
     g.restore();
   };
   const items = m.parts
-    .filter((f) => t < 1 || art.has(f.name))
+    .filter((f) => {
+      if (t < 1) return true;
+      if (f.inner || ["Glue", "Dust", "Tuck", "Corner", "Ear"].includes(f.name))
+        return false;
+      if (
+        state.structure === "mailer" &&
+        !state.opening &&
+        ["Wing", "Lip"].includes(f.name)
+      )
+        return false;
+      if (state.structure === "pillow" && dot(f.n, eye) * (f.flip ? -1 : 1) < 0)
+        return false;
+      if (
+        ["tuck", "gable"].includes(state.structure) &&
+        dot(f.n, eye) * (f.flip ? -1 : 1) < 0
+      )
+        return false;
+      return true;
+    })
     .map((face) => ({ face, points: face.points }));
-  paintOrder(items, eye, paint);
-  if (!t) {
+  if (state.structure === "pillow" && t > 0) {
+    // The curved leaves have no planar ordering during a fold.
+    if (t === 1) {
+      // Draw the tucked ends first. Each bowed printable sheet has a
+      // continuous silhouette and a single lighting gradient across the arc.
+      items.filter((i) => !i.face.span).forEach(paint);
+      for (const name of ["Front", "Back"]) {
+        const faces = items
+          .filter((i) => i.face.name === name)
+          .map((i) => i.face);
+        if (!faces.length) continue;
+        const first = faces[0],
+          last = faces.at(-1);
+        const outline = [
+          ...faces.map((f) => f.points[0]),
+          last.points[1],
+          last.points[2],
+          ...faces.map((f) => f.points[3]).reverse(),
+        ].map(map);
+        const start = map(first.o)[0],
+          end = map(at(last, last.width, 0))[0];
+        if (end - start < 0.001) continue;
+        g.save();
+        trace(g, outline);
+        g.clip();
+        const grad = g.createLinearGradient(start, 0, end, 0);
+        for (const f of faces) {
+          const pos = (map(at(f, f.width / 2, 0))[0] - start) / (end - start);
+          const normal = [dot(f.n, ex), dot(f.n, ey), dot(f.n, eye)];
+          const shade = clamp(0.27 - dot(normal, keyLight()) * 0.46, 0.01, 0.7);
+          grad.addColorStop(clamp(pos, 0, 1), "rgba(21,16,19," + shade + ")");
+          const u = proj(f.u),
+            v = proj(f.v);
+          const matrix = new DOMMatrix([
+            u[0] * zoom * w,
+            u[1] * zoom * w,
+            v[0] * zoom * h,
+            v[1] * zoom * h,
+            ...map(f.o),
+          ]).translateSelf(-f.slice, 0);
+          if (!opts.photo) {
+            matrix.f += offset;
+            surfaces.push({
+              name: f.name,
+              inverse: matrix.inverse(),
+              path: f.points.map(map).map(([x, y]) => [x, y + offset]),
+            });
+            matrix.f -= offset;
+          }
+          g.save();
+          g.transform(
+            matrix.a,
+            matrix.b,
+            matrix.c,
+            matrix.d,
+            matrix.e,
+            matrix.f,
+          );
+          const image = art.get(name);
+          const bleed = Math.min(0.002, 1.4 / Math.abs(matrix.a)),
+            x = Math.max(0, f.slice - bleed);
+          const sw = Math.min(1, f.slice + f.span + bleed) - x;
+          g.drawImage(
+            image,
+            x * image.width,
+            0,
+            sw * image.width,
+            image.height,
+            x,
+            0,
+            sw,
+            1,
+          );
+          g.restore();
+        }
+        g.fillStyle = grad;
+        g.fillRect(0, 0, width, height);
+        illuminate(
+          g,
+          first,
+          [dot(first.n, ex) * 0.45, 0, 1],
+          true,
+          width,
+          height,
+          t,
+          true,
+        );
+        g.restore();
+      }
+    } else
+      items.sort((a, b) => dot(sub(a.face.o, b.face.o), eye)).forEach(paint);
+  } else paintOrder(items, eye, paint);
+  if (!t && !opts.photo) {
     for (const [list, color, dash] of [
       [m.cuts, "#af391e", []],
       [m.scores, "#156394", [5, 3]],
@@ -410,7 +550,11 @@ function renderScene(g, width, height, opts = {}) {
       g.strokeStyle = color;
       g.lineWidth = 1;
       g.setLineDash(dash);
-      for (const [a, b] of list) segment(g, map(a), map(b));
+      for (const line of list) {
+        g.beginPath();
+        line.forEach((p, i) => (i ? g.lineTo(...map(p)) : g.moveTo(...map(p))));
+        g.stroke();
+      }
     }
     g.setLineDash([]);
   }
@@ -447,7 +591,12 @@ function renderScene(g, width, height, opts = {}) {
     if (!t) {
       dim([m.x, m.y, 0], [m.x + m.width, m.y, 0], m.width, -21);
       dim([m.x, m.y, 0], [m.x, m.y + m.height, 0], m.height, 21);
-    } else if (t === 1 && Math.abs(state.yaw) < 82 && state.pitch >= 0) {
+    } else if (
+      state.structure !== "pillow" &&
+      t === 1 &&
+      Math.abs(state.yaw) < 82 &&
+      state.pitch >= 0
+    ) {
       const right = state.yaw >= 0,
         x = right ? 0 : w;
       dim([x, 0, 0], [x, h, 0], h, right ? 23 : -23);
@@ -457,4 +606,5 @@ function renderScene(g, width, height, opts = {}) {
         dim([side, h, 0], [side, h, -d], d, right ? 24 : -24);
     }
   }
+  g.restore();
 }

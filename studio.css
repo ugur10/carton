@@ -300,6 +300,7 @@ h2 {
   font-weight: 660;
 }
 #fit {
+  padding: 4px 0;
   color: #466040;
   font-size: 12px;
   display: flex;
@@ -634,4 +635,364 @@ ol {
   #copy label {
     margin-top: 10px;
   }
+}
+#stage {
+  isolation: isolate;
+  grid-template-rows: 62px minmax(0, 1fr) 60px 47px;
+}
+#view {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.top {
+  grid-row: 1;
+  pointer-events: none;
+}
+.top > * {
+  pointer-events: auto;
+}
+.control {
+  grid-row: 3;
+}
+.foot {
+  grid-row: 4;
+}
+#redo {
+  padding: 10px;
+  transform: translateY(-1px);
+}
+#undo {
+  margin-right: -6px;
+}
+#formats,
+#finishes,
+#insert {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 18px;
+}
+#formats button,
+#finishes button,
+#insert > * {
+  flex-direction: column;
+  padding: 8px 3px;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 550;
+  background: #f6f6f3;
+  border: 1px solid transparent;
+  transition: 0.18s;
+}
+#formats svg {
+  height: 31px;
+  width: 32px;
+  fill: #ddded68c;
+  stroke-width: 1.28;
+  transition: transform 0.28s;
+}
+#formats button:hover svg {
+  transform: translateY(-2px) rotate(-6deg);
+}
+#formats button[aria-pressed="true"],
+#finishes button[aria-pressed="true"] {
+  color: #b73810;
+  background: #fff5eb;
+  border-color: #ed693b;
+}
+#formats button[aria-pressed="true"] svg {
+  fill: #ffae7269;
+}
+#formats button:hover,
+#insert > *:hover,
+#finishes button:hover {
+  background: #efece7;
+}
+#openingRow {
+  margin-top: 14px;
+}
+#editFace {
+  width: 100%;
+  margin-top: 18px;
+}
+#finishes {
+  grid-template-columns: repeat(2, 1fr);
+  margin-top: 0;
+}
+#finishes button:before {
+  content: "";
+  width: 92%;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  color: #405548;
+  font: 600 25px Fraunces;
+  border-radius: 4px;
+  background: linear-gradient(142deg, #aabda9, #536c5b);
+}
+#finishes button:nth-child(2):before {
+  background: linear-gradient(
+    128deg,
+    #496655,
+    #a7c2aa 35%,
+    #e6f1de 48%,
+    #8da591 50%,
+    #445c50
+  );
+}
+#finishes button:nth-child(3):before {
+  content: "Aa";
+  text-shadow:
+    0 1px #d5e4d3,
+    0 -1px #052e20;
+}
+#finishes button:nth-child(4):before {
+  background: linear-gradient(
+    110deg,
+    #26392a,
+    #b9c9b9 16%,
+    #e5efe3 29%,
+    #87a48b 35%,
+    #475c4b 45%,
+    #304b3b 58%,
+    #e7f8e8 72%,
+    #698876 85%,
+    #39483d
+  );
+}
+#face {
+  width: auto;
+  margin: 0;
+  padding: 7px 22px 7px 10px;
+}
+#faceBar {
+  width: auto;
+  font-size: 16px;
+  gap: 30px;
+  padding: 4px;
+}
+#faceBar button {
+  font-size: 20px;
+}
+#insert {
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  margin: 0;
+}
+#insert > * {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  min-width: 0;
+}
+#insert b {
+  font: 600 20px/24px Fraunces;
+}
+#insert i {
+  margin-block: 4px;
+  background: currentColor;
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+}
+#insert [data-add="bar"] i {
+  margin-block: 8px;
+  width: 22px;
+  height: 8px;
+  border-radius: 0;
+}
+#base,
+#commands {
+  margin: 16px 0;
+}
+#commands button {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+#remove {
+  color: #ad411e;
+}
+input[type="color"] {
+  vertical-align: middle;
+  width: 34px;
+  height: 29px;
+  cursor: pointer;
+  padding: 2px;
+  margin: 0 0 0 6px;
+}
+input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+input[type="color"]::-webkit-color-swatch {
+  border: 0;
+  border-radius: 6px;
+}
+#stack {
+  font-size: 13px;
+  max-height: 178px;
+  overflow: auto;
+  border-block: 1px solid var(--line);
+  padding: 6px 0;
+  color: var(--muted);
+}
+#stack div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, 32px);
+  border-radius: 6px;
+}
+#stack div:has([aria-pressed="true"]) {
+  background: #f2f1ed;
+  color: var(--ink);
+}
+#stack button {
+  padding: 7px;
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+#stack svg {
+  height: 16px;
+  display: block;
+}
+#words {
+  margin-top: 10px;
+}
+#words input {
+  font-size: 18px;
+}
+#words select {
+  font-size: 13px;
+}
+#adjust {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  column-gap: 24px;
+}
+#adjust label:first-child {
+  grid-column: 1/-1;
+}
+#adjust output {
+  font-size: 12px;
+}
+#tips {
+  font-size: 13px;
+}
+#stockLabel {
+  cursor: pointer;
+}
+#styles button {
+  height: 58px;
+}
+#copy label {
+  margin-top: 10px;
+}
+@media (min-width: 761px) {
+  body {
+    height: 100dvh;
+    overflow: hidden;
+  }
+  main {
+    height: calc(100dvh - 70px);
+    min-height: 0;
+  }
+  aside {
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  #stage {
+    height: 100%;
+    min-height: 0;
+  }
+}
+@media (max-width: 760px) {
+  #stage {
+    grid-template-rows: 44px minmax(0, 1fr) 52px 0;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    height: clamp(280px, 51dvh, 550px);
+  }
+  #redo {
+    padding: 6px;
+  }
+  #undo {
+    margin: 0;
+  }
+  .top .switch button {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .top .tools button {
+    padding: 8px;
+  }
+  .top .switch svg {
+    display: none;
+  }
+  #formats {
+    margin-top: 12px;
+  }
+  aside {
+    padding-bottom: 90px;
+  }
+}
+@media (max-width: 380px) {
+  #help {
+    padding: 3px;
+  }
+  #file,
+  #undo,
+  #redo {
+    padding: 6px;
+  }
+  #export {
+    padding-inline: 8px;
+    margin-left: 0;
+  }
+  .top {
+    gap: 2px;
+  }
+  .top .switch button {
+    padding-inline: 6px;
+  }
+  .top .tools button {
+    padding: 6px;
+  }
+  #adjust {
+    column-gap: 12px;
+  }
+}
+#lightPosition {
+  margin-top: 14px;
+}
+#insert svg {
+  width: 24px;
+  height: 24px;
+}
+#stocks button {
+  flex-direction: column;
+  gap: 5px;
+}
+#stocks button:before {
+  content: "";
+  height: 21px;
+  width: 85%;
+  border-radius: 4px;
+  background: #fffefb;
+  box-shadow: inset 0 0 0 1px #32291816;
+}
+#stocks button:nth-child(2):before {
+  background:
+    repeating-linear-gradient(126deg, #58321914 1px, transparent 2px 4px),
+    #c89b68;
+}
+#stocks button:nth-child(3):before {
+  background:
+    radial-gradient(ellipse at 30% 20%, #584f45b3 0.5px, transparent 0.9px) 0
+      0/9px 8px,
+    radial-gradient(#5d534787 0.9px, transparent 1px) 0 0/7px 12px,
+    #f0eade;
 }
